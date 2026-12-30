@@ -48,6 +48,11 @@
       <span class="val" id="tval">16:05:26 · 97 км/ч</span>
     </div>
     <div class="row">
+      <a class="ctl" id="panoG" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=54.06928,37.47852" target="_blank" rel="noopener">Панорама Google</a>
+      <a class="ctl" id="panoY" href="https://yandex.ru/maps/?ll=37.47852%2C54.06928&z=17" target="_blank" rel="noopener">Яндекс.Карты</a>
+      <span class="hint">перекрёсток 54.06928 N, 37.47852 E · ехал в сторону Твери</span>
+    </div>
+    <div class="row">
       <button class="ctl" id="view">Вид камеры</button>
       <button class="ctl" id="slow">0.5×</button>
       <select id="mapSel" title="Подписи квадрантов">
@@ -157,10 +162,21 @@ const trajMat=new THREE.LineBasicMaterial({color:0x4da3ff});
 const trajGeo=new THREE.BufferGeometry(); trajGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3*400),3));
 const trajLine=new THREE.Line(trajGeo,trajMat); grpRec.add(trajLine);
 // машины
-const rB=carMesh(0x9aa7b4); grpRec.add(rB);
+function labelSprite(text, fg){
+  const cv=document.createElement('canvas'); cv.width=512; cv.height=96; const cx=cv.getContext('2d');
+  cx.fillStyle='rgba(16,20,24,.7)'; cx.fillRect(0,0,512,96);
+  cx.fillStyle=fg||'#e8eef4'; cx.font='bold 44px system-ui'; cx.textAlign='center'; cx.textBaseline='middle';
+  cx.fillText(text,256,50);
+  const st=new THREE.CanvasTexture(cv);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:st,transparent:true}));
+  sp.scale.set(7,1.3,1); sp.position.set(0,2.6,0);
+  return sp;
+}
+const rB=carMesh(0x8f98a3); rB.add(labelSprite('Changan Lamore · серая','#9fc5ff')); grpRec.add(rB);
 const brakeB=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.18,0.1), new THREE.MeshBasicMaterial({color:0x330000}));
 brakeB.position.set(0,0.8,-2.1); rB.add(brakeB);
-const rA=carMesh(0x7d8894); rA.visible=false; grpRec.add(rA);
+const rA=carMesh(0x15181c); rA.scale.set(1.12,1.22,1.08); rA.visible=false; rA.add(labelSprite('Pajero Sport · чёрный','#ffb454')); grpRec.add(rA);
+const compass=labelSprite('→ Тверь','#8fe3a1'); compass.position.set(0,5,90); grpRec.add(compass);
 // путь машины B: прямо до z≈120, затем правый увод в сугроб к z≈150
 function posB(t){
   // интегрируем скорость из таблицы
