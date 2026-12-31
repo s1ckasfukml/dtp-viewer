@@ -145,11 +145,11 @@ const roadLen=STOP.z+300;
 const road=new THREE.Mesh(new THREE.PlaneGeometry(7.5,roadLen), new THREE.MeshLambertMaterial({color:0x7d868f}));
 road.rotation.x=-Math.PI/2; road.position.set(0,0.06,roadLen/2-120); gRec.add(road);
 const sideRoad=new THREE.Mesh(new THREE.PlaneGeometry(160,7), new THREE.MeshLambertMaterial({color:0x7d868f}));
-sideRoad.rotation.x=-Math.PI/2; sideRoad.position.set(-80,0.05,pathAt(14).z+8); gRec.add(sideRoad);
+sideRoad.rotation.x=-Math.PI/2; sideRoad.position.set(80,0.05,460); gRec.add(sideRoad);
 const bank=new THREE.Mesh(new THREE.SphereGeometry(7,22,14,0,Math.PI*2,0,Math.PI/2), new THREE.MeshLambertMaterial({color:0xeef3f7}));
-bank.scale.set(1.0,0.75,1.3); bank.position.set(STOP.x+7,groundY(STOP.x+7,STOP.z+6),STOP.z+6); gRec.add(bank);
+bank.scale.set(1.0,0.75,1.3); bank.position.set(STOP.x+5,groundY(STOP.x+5,STOP.z+3),STOP.z+3); gRec.add(bank);
 const bank2=new THREE.Mesh(new THREE.SphereGeometry(4,18,12,0,Math.PI*2,0,Math.PI/2), new THREE.MeshLambertMaterial({color:0xe8eef3}));
-bank2.scale.set(1.2,0.9,1.3); bank2.position.set(STOP.x+11,groundY(STOP.x+11,STOP.z+12),STOP.z+12); gRec.add(bank2);
+bank2.scale.set(1.2,0.9,1.3); bank2.position.set(STOP.x+8,groundY(STOP.x+8,STOP.z+7),STOP.z+7); gRec.add(bank2);
 const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.15,6,10), new THREE.MeshLambertMaterial({color:0x5a646d}));
 pole.position.set(STOP.x+1.2,groundY(STOP.x+1.2,STOP.z+3)+3,STOP.z+3); gRec.add(pole);
 for(let i=0;i<140;i++){ const side=i%2?1:-1; const h=4+Math.random()*4;
@@ -167,20 +167,22 @@ const rA=carMesh(0x15181c,true); rA.visible=false; gRec.add(rA);
 const lbA=labelSprite('Pajero Sport · чёрный','#ffb454'); lbA.position.set(0,3.6,0); rA.add(lbA);
 const lbT=labelSprite('→ Тверь · место ДТП','#8fe3a1'); lbT.position.set(STOP.x,6,STOP.z+12); gRec.add(lbT);
 const hitRing=new THREE.Mesh(new THREE.TorusGeometry(2.2,0.12,8,32), new THREE.MeshBasicMaterial({color:0xff5555}));
-hitRing.rotation.x=-Math.PI/2; hitRing.position.set(pathAt(18).x+1,0.15,pathAt(18).z+6); gRec.add(hitRing);
-const lbH=labelSprite('гипотетический удар t≈18','#ff8888'); lbH.position.set(pathAt(18).x+1,3.4,pathAt(18).z+6); gRec.add(lbH);
+hitRing.position.set(0,0.15,458); gRec.add(hitRing);
+const lbH=labelSprite('гипотетический удар t≈17.5–18 · ~44 км/ч','#ff8888'); lbH.position.set(0,3.4,458); gRec.add(lbH);
 function updateRec(t){
   const p=pathAt(t); rB.position.set(p.x,0,p.z);
   const p2=pathAt(Math.min(30,t+0.3)); rB.rotation.y=Math.atan2(p2.x-p.x,p2.z-p.z);
-  brakeB.material.color.setHex((t>14&&speedAt(t)<speedAt(t-0.5)-0.5)?0xff2222:0x330000);
-  // Pajero по словам Антона: t≈14 выкатывается справа (слегка катится), t≈16 рывок и полное перекрытие полосы впереди
-  if(t>13.5){ rA.visible=true;
-    const s=Math.min(1,Math.max(0,(t-13.5)/4.5));
-    rA.position.set(12-s*16,0,pathAt(16).z+4+s*6); rA.rotation.y=-Math.PI/2+0.2+s*0.4;
-    if(t>16.5){ rA.position.z=pathAt(16).z+10; } // перекрыл и стоит/тормозит впереди
+  brakeB.material.color.setHex((t>14.2&&(speedAt(t)<speedAt(t-0.5)-0.5||speedAt(t)<0.5))?0xff2222:0x330000);
+  // Pajero: кадры BL — фонари с t=16, кузов 18–19; эталон: выезд справа ~15, лёгкий кат, рывок ~16–17 и полное перекрытие впереди
+  if(t>15){ rA.visible=true;
+    const crawl=Math.min(1,Math.max(0,(t-15)/1.5));
+    const jerk=Math.min(1,Math.max(0,(t-16)/1.2));
+    const x=12-crawl*4-jerk*11.5;
+    rA.position.set(Math.max(x,-0.5),0,460);   // стоит/тормозит впереди зоны стопа (z=460); контакта с ego нет
+    rA.rotation.y=-Math.PI/2+0.2*jerk;
   } else rA.visible=false;
-  // гипотетическая точка удара t≈18 (если бы ехал прямо)
-  hitRing.visible=(t>13);
+  // гипотетическая точка удара t≈17.5–18 (если бы ехал прямо)
+  hitRing.visible=(t>15);
   const n=Math.min(699,Math.floor(t/0.1)); const arr=trajGeo.attributes.position.array;
   for(let i=0;i<=n;i++){ const q=pathAt(i*0.1); arr[i*3]=q.x; arr[i*3+1]=0.12; arr[i*3+2]=q.z; }
   trajGeo.setDrawRange(0,n+1); trajGeo.attributes.position.needsUpdate=true;
