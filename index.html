@@ -31,6 +31,7 @@
 </head>
 <body>
 <div id="app">
+  <video id="videoPano" src="media/equirect.mp4" muted playsinline preload="auto" style="display:none"></video>
   <header>
     <h1>ДТП · 30.12.2026 16:05</h1>
     <button class="tab on" id="tabCam">360° из 4 камер</button>
@@ -93,6 +94,11 @@ video.src='media/video.mp4'; video.muted=true; video.playsInline=true; video.loo
 video.onerror=()=>{ const h=document.getElementById('footHint'); if(h) h.textContent='видео не загрузилось: media/video.mp4'; };
 function quadTex(ox,oy){ const t=new THREE.VideoTexture(video); t.offset.set(ox,oy); t.repeat.set(0.5,0.5); t.generateMipmaps=false; t.minFilter=THREE.LinearFilter; return t; }
 const QUADS={tl:[0,0.5],tr:[0.5,0.5],bl:[0,0],br:[0.5,0]};
+/* панорама 360° (сшивка 4 камер в equirect) */
+const videoPano=document.getElementById('videoPano');
+const panoTex=new THREE.VideoTexture(videoPano); panoTex.minFilter=THREE.LinearFilter; panoTex.generateMipmaps=false;
+const gPano=new THREE.Mesh(new THREE.SphereGeometry(10,48,32), new THREE.MeshBasicMaterial({map:panoTex,side:THREE.BackSide}));
+gPano.visible=false; scene.add(gPano);
 
 /* ── Вьюер 1: риг 4 камер вокруг машины (третье лицо, орбита) ── */
 const gRig=new THREE.Group(); scene.add(gRig);
@@ -193,20 +199,20 @@ let mode='cam';
 function setMode(m){ mode=m;
   document.getElementById('tabCam').classList.toggle('on',m==='cam');
   document.getElementById('tabRecon').classList.toggle('on',m==='recon');
-  gRig.visible=(m==='cam'); gRec.visible=(m==='recon');
+  gPano.visible=(m==='cam'); gRig.visible=false; gRec.visible=(m==='recon');
+  const ms=document.getElementById('mapSel'); if(ms) ms.style.display=(m==='cam'?'none':'');
   scene.background=new THREE.Color(m==='cam'?0x0d1116:SNOW);
   scene.fog=(m==='recon')?new THREE.Fog(SNOW,250,1400):null;
   document.getElementById('modeHint').textContent = m==='cam'
-    ? 'риг 4 камер вокруг машины: орбита пальцем/мышью, зум щипком/колесом; квадранты — живое видео'
+    ? 'панорама 360° из 4 камер: осматривайся пальцем/мышью; щипок/колесо — зум'
     : 'реконструкция: орбита вокруг места ДТП; торможение подсвечено';
   resetView();
 }
 document.getElementById('tabCam').onclick=()=>setMode('cam');
 document.getElementById('tabRecon').onclick=()=>setMode('recon');
 function resetView(){
-  if(mode==='cam'){ camera.position.set(14,10,-16); orbit.target.set(0,1.5,0); }
-  else { camera.position.set(-24,16,pathAt(14).z+20); orbit.target.set(0,1,pathAt(14).z+10); }
-  orbit.update();
+  if(mode==='cam'){ yaw=0; pitch=0; camera.fov=70; camera.updateProjectionMatrix(); camera.position.set(0,0,0); }
+  else { camera.position.set(-24,16,pathAt(14).z+20); orbit.target.set(0,1,pathAt(14).z+10); orbit.update(); }
 }
 document.getElementById('reset').onclick=resetView;
 let tOSD=0, playing=false, rate=1, scrubbing=false;
@@ -217,13 +223,13 @@ addEventListener('pointercancel',()=>scrubbing=false);
 addEventListener('blur',()=>scrubbing=false);
 playBtn.onclick=()=>{ if(!playing&&tOSD>=29.5){ tOSD=0; video.currentTime=0; }
   playing=!playing; playBtn.textContent=playing?'⏸':'▶'; playBtn.classList.toggle('on',playing);
-  if(playing){ video.currentTime=Math.max(0,tOSD-1); video.play().catch(()=>{playing=false;playBtn.textContent='▶';playBtn.classList.remove('on');}); }
-  else video.pause(); };
-video.onended=()=>{ playing=false; playBtn.textContent='▶'; playBtn.classList.remove('on'); };
+  if(playing){ video.currentTime=Math.max(0,tOSD-1); videoPano.currentTime=video.currentTime; video.play().catch(()=>{playing=false;playBtn.textContent='▶';playBtn.classList.remove('on');}); videoPano.play().catch(()=>{}); }
+  else { video.pause(); videoPano.pause(); } };
+video.onended=()=>{ playing=false; videoPano.pause(); playBtn.textContent='▶'; playBtn.classList.remove('on'); };
 video.onseeked=()=>{ if(!playing){ tOSD=Math.max(0,Math.min(30,video.currentTime+1)); sync(); } };
 scrub.oninput=()=>{ tOSD=parseFloat(scrub.value); sync(); };
-scrub.onchange=()=>{ video.currentTime=Math.max(0,Math.min(29.6,tOSD-1)); };
-document.getElementById('rate').onclick=function(){ rate=(rate===1?0.5:rate===0.5?2:1); this.textContent=rate+'×'; this.classList.toggle('on',rate!==1); video.playbackRate=rate; };
+scrub.onchange=()=>{ video.currentTime=Math.max(0,Math.min(29.6,tOSD-1)); videoPano.currentTime=Math.max(0,Math.min(29.6,tOSD-1)); };
+document.getElementById('rate').onclick=function(){ rate=(rate===1?0.5:rate===0.5?2:1); this.textContent=rate+'×'; this.classList.toggle('on',rate!==1); video.playbackRate=rate; videoPano.playbackRate=rate; };
 const chart=document.getElementById('chart'), cx2=chart.getContext('2d');
 function drawChart(){
   const w=chart.clientWidth,h=chart.clientHeight; chart.width=w*devicePixelRatio; chart.height=h*devicePixelRatio;
@@ -241,7 +247,7 @@ function fit(){ const w=stage.clientWidth,h=stage.clientHeight; renderer.setSize
 addEventListener('resize',fit);
 function tick(){ if(playing&&!scrubbing&&video.readyState>=2){ tOSD=Math.max(0,Math.min(30,video.currentTime+1)); sync(); }
   if(mode==='recon') updateRec(tOSD);
-  orbit.update(); renderer.render(scene,camera); requestAnimationFrame(tick); }
+  if(mode==='recon') orbit.update(); renderer.render(scene,camera); requestAnimationFrame(tick); }
 function carMesh(col,suv){
   const g=new THREE.Group();
   const h=suv?0.75:0.55, cabH=suv?0.6:0.5;
