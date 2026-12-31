@@ -16,10 +16,6 @@
   .tab.on { background:var(--acc); border-color:var(--acc); color:#08131f; font-weight:600; }
   #stage { position:relative; flex:1; min-height:0; }
   #stage canvas { display:block; width:100%; height:100%; touch-action:none; }
-  #compass { position:absolute; top:10px; left:50%; transform:translateX(-50%);
-    background:rgba(13,17,22,.72); border:1px solid #2c3641; border-radius:12px; padding:6px 12px;
-    font-size:13px; pointer-events:none; white-space:nowrap; }
-  #compass b { color:var(--acc); }
   .hud { position:absolute; left:0; right:0; bottom:0; padding:8px 10px calc(8px + env(safe-area-inset-bottom));
     background:linear-gradient(to top, rgba(10,14,18,.94), rgba(10,14,18,0)); display:flex; flex-direction:column; gap:6px; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
@@ -28,7 +24,7 @@
   button.ctl.on { background:var(--acc); border-color:var(--acc); color:#08131f; }
   input[type=range] { flex:1; min-width:120px; }
   .val { font-variant-numeric:tabular-nums; font-size:14px; color:var(--warn); }
-  #chart { width:100%; height:64px; background:#141a21; border:1px solid #232d38; border-radius:8px; }
+  #chart { width:100%; height:60px; background:#141a21; border:1px solid #232d38; border-radius:8px; }
   .hint { font-size:12px; color:#8fa1b3; }
   select { min-height:44px; border-radius:10px; background:#202a34; color:var(--fg); border:1px solid #2c3641; font-size:13px; max-width:100%; }
 </style>
@@ -39,11 +35,9 @@
     <h1>ДТП · 30.12.2026 16:05</h1>
     <button class="tab on" id="tabCam">360° из 4 камер</button>
     <button class="tab" id="tabRecon">Реконструкция</button>
-    <span class="hint" id="modeHint">360°: веди пальцем/мышкой — осматривайся; щипок/колесо — зум</span>
+    <span class="hint" id="modeHint">орбита вокруг машины: палец/мышца — вращение, щипок/колесо — зум</span>
   </header>
-  <div id="stage">
-    <div id="compass">перед: <b id="compWall">—</b></div>
-  </div>
+  <div id="stage"></div>
   <div class="hud">
     <canvas id="chart"></canvas>
     <div class="row">
@@ -51,10 +45,10 @@
       <input type="range" id="scrub" min="0" max="30" step="0.1" value="0">
       <span class="val" id="tval">— км/ч</span>
       <button class="ctl" id="rate">1×</button>
+      <button class="ctl" id="reset">Вид сброс</button>
     </div>
     <div class="row">
-      <button class="ctl" id="reset">Сброс вид/позиция</button>
-      <select id="mapSel" title="Стены ↔ квадранты видео">
+      <select id="mapSel" title="Какая сторона = какой квадрант видео">
         <option value="tl,tr,bl,br">перед=TL зад=TR лево=BL право=BR</option>
         <option value="bl,tl,tr,br">перед=BL зад=TL лево=TR право=BR</option>
         <option value="br,tr,tl,bl">перед=BR зад=TR лево=TL право=BL</option>
@@ -63,19 +57,17 @@
       <a class="ctl" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=54.06928,37.47852" target="_blank" rel="noopener">Панорама Google</a>
       <a class="ctl" href="https://yandex.ru/maps/?ll=37.47852%2C54.06928&z=17" target="_blank" rel="noopener">Яндекс.Карты</a>
     </div>
-    <div class="row"><span class="hint" id="footHint">скорость/время — из OSD регистратора · перекрёсток 54.06928 N 37.47852 E · ехал в сторону Твери</span></div>
+    <div class="row"><span class="hint">скорость/время — из OSD регистратора · перекрёсток 54.06928 N 37.47852 E · ехал в сторону Твери · форма дороги —_approx по видео (в OSM там дорог нет)</span></div>
   </div>
 </div>
 <script src="assets/three.min.js"></script>
 <script src="assets/OrbitControls.js"></script>
 <script>
 'use strict';
-/* телеметрия из OSD регистратора (сек от начала записи); видео стартует с t=1 → videoTime = tOSD-1 */
 const SPD=[[0,97],[1,97],[2,98],[3,98],[4,98],[5,98],[6,98],[7,98],[8,98],[9,97],[10,98],[11,98],[12,98],[13,98],[14,98],[15,86],[16,68],[17,49],[18,36],[19,25],[20,12],[21,0],[22,0],[23,0],[24,0],[25,0],[26,0],[27,0],[28,0],[29,0],[30,0]];
 function speedAt(t){ if(t<=SPD[0][0])return SPD[0][1];
   for(let i=1;i<SPD.length;i++){const [t0,v0]=SPD[i-1],[t1,v1]=SPD[i]; if(t<=t1)return v0+(v1-v0)*(t-t0)/(t1-t0);} return SPD[SPD.length-1][1]; }
 function osdClock(t){ const s=25+Math.round(t); return '16:0'+(5+Math.floor(s/60))+':'+String(s%60).padStart(2,'0'); }
-/* предвычисленный путь машины B (1 м = 1 юнит): cruise ~98 км/ч до t=14, торможение, стоп у сугроба */
 const PATH=(()=>{ const a=[]; let z=0,x=0; const dt=0.05;
   for(let s=0;s<=30.0001;s+=dt){ a.push(x,z); const v=speedAt(Math.min(s,30))/3.6; z+=v*dt;
     if(s>14&&v>1){ const k=(Math.min(s,30)-14)/7; x+=k*k*2.4*dt; } }
@@ -89,98 +81,157 @@ const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 stage.appendChild(renderer.domElement);
 const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(70,1,0.1,4000);
-camera.rotation.order='YXZ';
+const camera=new THREE.PerspectiveCamera(55,1,0.1,4000);
 const orbit=new THREE.OrbitControls(camera,renderer.domElement);
-orbit.enableDamping=true; orbit.maxPolarAngle=Math.PI/2-0.05;
+orbit.enableDamping=true; orbit.maxPolarAngle=Math.PI/2-0.03;
+scene.add(new THREE.AmbientLight(0xffffff,0.9));
+const dl=new THREE.DirectionalLight(0xffffff,0.6); dl.position.set(30,60,20); scene.add(dl);
 
-/* ── видео и квадранты ── */
+/* видео: один источник, 4 квадранта через UV */
 const video=document.createElement('video');
 video.src='media/video.mp4'; video.muted=true; video.playsInline=true; video.loop=false; video.preload='auto';
-video.onerror=()=>{ document.getElementById('footHint').textContent='⚠ видео не загрузилось (media/video.mp4) — проверь ссылку/сеть'; };
+video.onerror=()=>{ document.querySelector('.hint').textContent='видео не загрузилось: media/video.mp4'; };
 function quadTex(ox,oy){ const t=new THREE.VideoTexture(video); t.offset.set(ox,oy); t.repeat.set(0.5,0.5); t.generateMipmaps=false; t.minFilter=THREE.LinearFilter; return t; }
 const QUADS={tl:[0,0.5],tr:[0.5,0.5],bl:[0,0],br:[0.5,0]};
 
-/* ── Вьюер 1: комната 360° — 4 стены-видео вокруг зрителя ── */
-const gRoom=new THREE.Group(); scene.add(gRoom);
-const RW=10.6, RH=7; // сторона и высота комнаты (стены 10.6×7 ≈ 1.51 — пропорция квадранта 816×540)
-const walls=[];
-const wallDefs=[ {name:'перед',pos:[0,RH/2,-RW/2],ry:0}, {name:'зад',pos:[0,RH/2,RW/2],ry:Math.PI},
-                 {name:'лево',pos:[-RW/2,RH/2,0],ry:Math.PI/2}, {name:'право',pos:[RW/2,RH/2,0],ry:-Math.PI/2} ];
-wallDefs.forEach(w=>{
-  const m=new THREE.Mesh(new THREE.PlaneGeometry(RW,RH), new THREE.MeshBasicMaterial({color:0x11161c}));
-  m.position.set(...w.pos); m.rotation.y=w.ry; gRoom.add(m); walls.push({mesh:m,name:w.name});
+/* ── Вьюер 1: риг 4 камер вокруг машины (третье лицо, орбита) ── */
+const gRig=new THREE.Group(); scene.add(gRig);
+const carB0=carMesh(0x8f98a3); carB0.scale.setScalar(1.6); gRig.add(carB0);
+function labelSprite(text,fg){
+  const cv=document.createElement('canvas'); cv.width=512; cv.height=96; const cx=cv.getContext('2d');
+  cx.fillStyle='rgba(13,17,22,.75)'; cx.fillRect(0,0,512,96);
+  cx.fillStyle=fg; cx.font='bold 42px system-ui'; cx.textAlign='center'; cx.textBaseline='middle'; cx.fillText(text,256,50);
+  const st=new THREE.CanvasTexture(cv); const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:st,transparent:true}));
+  sp.scale.set(6,1.1,1); return sp;
+}
+const RIG=[
+  {name:'перед', pos:[0,2.2,-9],  ry:0},
+  {name:'зад',   pos:[0,2.2, 9],  ry:Math.PI},
+  {name:'лево',  pos:[-9,2.2,0],  ry:Math.PI/2},
+  {name:'право', pos:[ 9,2.2,0],  ry:-Math.PI/2},
+];
+const rigPlanes=[];
+RIG.forEach(r=>{
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(6.4,4.2), new THREE.MeshBasicMaterial({color:0x11161c,side:THREE.DoubleSide}));
+  m.position.set(...r.pos); m.rotation.y=r.ry; m.rotation.x=0.18; gRig.add(m);
+  const lb=labelSprite(r.name,'#4da3ff'); lb.position.set(r.pos[0],r.pos[1]+2.8,r.pos[2]); gRig.add(lb);
+  rigPlanes.push({mesh:m,name:r.name,label:lb});
 });
-const floorM=new THREE.Mesh(new THREE.PlaneGeometry(RW,RW), new THREE.MeshBasicMaterial({color:0x0a0d11}));
-floorM.rotation.x=-Math.PI/2; gRoom.add(floorM);
-const ceilM=new THREE.Mesh(new THREE.PlaneGeometry(RW,RW), new THREE.MeshBasicMaterial({color:0x0a0d11}));
-ceilM.rotation.x=Math.PI/2; ceilM.position.y=RH; gRoom.add(ceilM);
-scene.add(new THREE.AmbientLight(0xffffff,0.9));
 function applyMap(){
   const order=document.getElementById('mapSel').value.split(',');
-  walls.forEach((w,i)=>{ const q=QUADS[order[i]]; if(!q){ w.quad=null; return; }
-    if(w.mesh.material.map) w.mesh.material.map.dispose();
-    w.mesh.material=new THREE.MeshBasicMaterial({map:quadTex(q[0],q[1])});
-    w.quad=order[i];
-  });
-  updateCompass();
+  rigPlanes.forEach((p,i)=>{ const q=QUADS[order[i]]; if(!q) return;
+    if(p.mesh.material.map) p.mesh.material.map.dispose();
+    p.mesh.material=new THREE.MeshBasicMaterial({map:quadTex(q[0],q[1]),side:THREE.DoubleSide}); });
 }
-document.getElementById('mapSel').onchange=()=>{ try{localStorage.setItem('dtp_map2',document.getElementById('mapSel').value);}catch(e){} applyMap(); };
-try{ const s=localStorage.getItem('dtp_map2');
-     if(s&&!/^(tl|tr|bl|br)(,(tl|tr|bl|br)){3}$/.test(s)) localStorage.removeItem('dtp_map2');
-     else if(s) document.getElementById('mapSel').value=s; }catch(e){}
-/* look-контрол (360°) + щипок-зум */
-let yaw=0,pitch=0,drag=null,pinch=null;
-const pts=new Map();
-renderer.domElement.addEventListener('pointerdown',e=>{ pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(pts.size===1) drag={x:e.clientX,y:e.clientY};
-  if(pts.size===2){ const p=[...pts.values()]; pinch=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y); drag=null; } });
-renderer.domElement.addEventListener('pointermove',e=>{ if(!pts.has(e.pointerId))return; pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(mode!=='cam')return;
-  if(pts.size===2&&pinch){ const p=[...pts.values()]; const d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
-    camera.fov=Math.max(40,Math.min(100,camera.fov*(pinch/d))); camera.updateProjectionMatrix(); pinch=d; return; }
-  if(drag){ yaw-=(e.clientX-drag.x)*0.0035; pitch=Math.max(-1.2,Math.min(1.2,pitch-(e.clientY-drag.y)*0.0035));
-    drag={x:e.clientX,y:e.clientY}; } });
-['pointerup','pointercancel','pointerleave'].forEach(ev=>renderer.domElement.addEventListener(ev,e=>{ pts.delete(e.pointerId);
-  if(pts.size<2)pinch=null; if(pts.size===0)drag=null; else { const p=[...pts.values()]; drag={x:p[0].x,y:p[0].y}; } }));
-renderer.domElement.addEventListener('wheel',e=>{ if(mode!=='cam')return;
-  camera.fov=Math.max(40,Math.min(100,camera.fov+e.deltaY*0.03)); camera.updateProjectionMatrix(); },{passive:true});
-function updateCompass(){
-  const a=((yaw%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
-  const idx=Math.round(a/(Math.PI/2))%4; // 0=перед,1=лево,2=зад,3=право
-  const names=['перед','лево','зад','право'];
-  const w=walls.find(x=>x.name===names[idx]);
-  document.getElementById('compWall').textContent=(w&&w.quad)?(names[idx]+': квадрант '+w.quad.toUpperCase()):names[idx];
-}
+document.getElementById('mapSel').onchange=()=>{ try{localStorage.setItem('dtp_map3',document.getElementById('mapSel').value);}catch(e){} applyMap(); };
+try{ const s=localStorage.getItem('dtp_map3'); if(s&&/^(tl|tr|bl|br)(,(tl|tr|bl|br)){3}$/.test(s)) document.getElementById('mapSel').value=s; }catch(e){}
 
 /* ── Вьюер 2: реконструкция ── */
 const gRec=new THREE.Group(); gRec.visible=false; scene.add(gRec);
 const SNOW=0xcfd8de;
-const ground=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000), new THREE.MeshLambertMaterial({color:SNOW}));
+const Z_SIDE=pathAt(14).z+8;
+function groundY(x,z){ const facX=Math.min(1,Math.max(0,(Math.abs(x)-6)/14));
+  const facZ=Math.min(1,Math.max(0,(Math.abs(z-Z_SIDE)-5)/14));
+  const fac=Math.min(facX,facZ);
+  return fac*(0.5*Math.sin(x/37)*Math.cos(z/53)+0.3*Math.sin(x/11+z/17)); }
+const groundGeo=new THREE.PlaneGeometry(1600,1600,64,64);
+{ const pos=groundGeo.attributes.position;
+  for(let i=0;i<pos.count;i++){ const x=pos.getX(i), y=-pos.getY(i);
+    pos.setZ(i, groundY(x,y)); }
+  groundGeo.computeVertexNormals(); }
+const ground=new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({color:SNOW}));
 ground.rotation.x=-Math.PI/2; gRec.add(ground);
-const roadLen=STOP.z+260;
-const road=new THREE.Mesh(new THREE.PlaneGeometry(8,roadLen), new THREE.MeshLambertMaterial({color:0x8a8f94}));
-road.rotation.x=-Math.PI/2; road.position.set(0,0.02,roadLen/2-120); gRec.add(road);
+const roadLen=STOP.z+300;
+const road=new THREE.Mesh(new THREE.PlaneGeometry(7.5,roadLen), new THREE.MeshLambertMaterial({color:0x7d868f}));
+road.rotation.x=-Math.PI/2; road.position.set(0,0.06,roadLen/2-120); gRec.add(road);
+const sideRoad=new THREE.Mesh(new THREE.PlaneGeometry(160,7), new THREE.MeshLambertMaterial({color:0x7d868f}));
+sideRoad.rotation.x=-Math.PI/2; sideRoad.position.set(-80,0.05,pathAt(14).z+8); gRec.add(sideRoad);
 const bank=new THREE.Mesh(new THREE.SphereGeometry(7,22,14,0,Math.PI*2,0,Math.PI/2), new THREE.MeshLambertMaterial({color:0xeef3f7}));
-bank.scale.set(1.0,0.75,1.3); bank.position.set(STOP.x+7,0,STOP.z+6); gRec.add(bank);
+bank.scale.set(1.0,0.75,1.3); bank.position.set(STOP.x+7,groundY(STOP.x+7,STOP.z+6),STOP.z+6); gRec.add(bank);
 const bank2=new THREE.Mesh(new THREE.SphereGeometry(4,18,12,0,Math.PI*2,0,Math.PI/2), new THREE.MeshLambertMaterial({color:0xe8eef3}));
-bank2.scale.set(1.2,0.9,1.3); bank2.position.set(STOP.x+11,0,STOP.z+12); gRec.add(bank2);
+bank2.scale.set(1.2,0.9,1.3); bank2.position.set(STOP.x+11,groundY(STOP.x+11,STOP.z+12),STOP.z+12); gRec.add(bank2);
 const pole=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.15,6,10), new THREE.MeshLambertMaterial({color:0x5a646d}));
-pole.position.set(STOP.x+1.2,3,STOP.z+3); gRec.add(pole);
-for(let i=0;i<160;i++){ const side=i%2?1:-1; const h=4+Math.random()*4;
+pole.position.set(STOP.x+1.2,groundY(STOP.x+1.2,STOP.z+3)+3,STOP.z+3); gRec.add(pole);
+for(let i=0;i<140;i++){ const side=i%2?1:-1; const h=4+Math.random()*4;
   const c=new THREE.Mesh(new THREE.ConeGeometry(1.6+Math.random()*1.4,h,7), new THREE.MeshLambertMaterial({color:0x2e4034}));
-  c.position.set(side*(7+Math.random()*45),h/2,-60+Math.random()*roadLen); gRec.add(c); }
+  const tx=side*(8+Math.random()*50), tz=-80+Math.random()*roadLen;
+  c.position.set(tx,groundY(tx,tz)+h/2,tz); gRec.add(c); }
 const trajGeo=new THREE.BufferGeometry();
 trajGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(3*700),3));
-const traj=new THREE.Line(trajGeo,new THREE.LineBasicMaterial({color:0x1f6fd1})); gRec.add(traj);
-function labelSprite(text,fg){
-  const cv=document.createElement('canvas'); cv.width=512; cv.height=96; const cx=cv.getContext('2d');
-  cx.fillStyle='rgba(13,17,22,.72)'; cx.fillRect(0,0,512,96);
-  cx.fillStyle=fg; cx.font='bold 42px system-ui'; cx.textAlign='center'; cx.textBaseline='middle'; cx.fillText(text,256,50);
-  const st=new THREE.CanvasTexture(cv);
-  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:st,transparent:true}));
-  sp.scale.set(9,1.7,1); return sp;
+gRec.add(new THREE.Line(trajGeo,new THREE.LineBasicMaterial({color:0x1f6fd1})));
+const rB=carMesh(0x8f98a3); gRec.add(rB);
+const brakeB=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.18,0.1), new THREE.MeshBasicMaterial({color:0x330000}));
+brakeB.position.set(0,0.85,-2.1); rB.add(brakeB);
+const lbB=labelSprite('Changan Lamore · серая','#cfd8de'); lbB.position.set(0,3.2,0); rB.add(lbB);
+const rA=carMesh(0x15181c,true); rA.visible=false; gRec.add(rA);
+const lbA=labelSprite('Pajero Sport · чёрный','#ffb454'); lbA.position.set(0,3.6,0); rA.add(lbA);
+const lbT=labelSprite('→ Тверь · место ДТП','#8fe3a1'); lbT.position.set(STOP.x,6,STOP.z+12); gRec.add(lbT);
+function updateRec(t){
+  const p=pathAt(t); rB.position.set(p.x,0,p.z);
+  const p2=pathAt(Math.min(30,t+0.3)); rB.rotation.y=Math.atan2(p2.x-p.x,p2.z-p.z);
+  brakeB.material.color.setHex((t>14&&speedAt(t)<speedAt(t-0.5)-0.5)?0xff2222:0x330000);
+  // Pajero: выезжает слева поперёк fronts, затем едет впереди и уходит — не отстаёт
+  if(t>10.5){ rA.visible=true;
+    if(t<13.5){ const a=(t-10.5)/3; rA.position.set(-60+a*52,0,pathAt(13.5).z+6); rA.rotation.y=Math.PI/2; }
+    else { const a=t-13.5; rA.position.set(-8+Math.min(a,6)*4,0,pathAt(Math.min(30,t+0.9)).z+2); rA.rotation.y=Math.PI/2-0.35; }
+  } else rA.visible=false;
+  const n=Math.min(699,Math.floor(t/0.1)); const arr=trajGeo.attributes.position.array;
+  for(let i=0;i<=n;i++){ const q=pathAt(i*0.1); arr[i*3]=q.x; arr[i*3+1]=0.12; arr[i*3+2]=q.z; }
+  trajGeo.setDrawRange(0,n+1); trajGeo.attributes.position.needsUpdate=true;
 }
+
+/* ── режимы/UI ── */
+let mode='cam';
+function setMode(m){ mode=m;
+  document.getElementById('tabCam').classList.toggle('on',m==='cam');
+  document.getElementById('tabRecon').classList.toggle('on',m==='recon');
+  gRig.visible=(m==='cam'); gRec.visible=(m==='recon');
+  scene.background=new THREE.Color(m==='cam'?0x0d1116:SNOW);
+  scene.fog=(m==='recon')?new THREE.Fog(SNOW,250,1400):null;
+  document.getElementById('modeHint').textContent = m==='cam'
+    ? 'риг 4 камер вокруг машины: орбита пальцем/мышью, зум щипком/колесом; квадранты — живое видео'
+    : 'реконструкция: орбита вокруг места ДТП; торможение подсвечено';
+  resetView();
+}
+document.getElementById('tabCam').onclick=()=>setMode('cam');
+document.getElementById('tabRecon').onclick=()=>setMode('recon');
+function resetView(){
+  if(mode==='cam'){ camera.position.set(14,10,-16); orbit.target.set(0,1.5,0); }
+  else { camera.position.set(-24,16,pathAt(14).z+20); orbit.target.set(0,1,pathAt(14).z+10); }
+  orbit.update();
+}
+document.getElementById('reset').onclick=resetView;
+let tOSD=0, playing=false, rate=1, scrubbing=false;
+const scrub=document.getElementById('scrub'), playBtn=document.getElementById('play');
+scrub.addEventListener('pointerdown',()=>scrubbing=true);
+addEventListener('pointerup',()=>scrubbing=false);
+playBtn.onclick=()=>{ if(!playing&&tOSD>=29.5){ tOSD=0; video.currentTime=0; }
+  playing=!playing; playBtn.textContent=playing?'⏸':'▶'; playBtn.classList.toggle('on',playing);
+  if(playing){ video.currentTime=Math.max(0,tOSD-1); video.play().catch(()=>{playing=false;playBtn.textContent='▶';playBtn.classList.remove('on');}); }
+  else video.pause(); };
+video.onended=()=>{ playing=false; playBtn.textContent='▶'; playBtn.classList.remove('on'); };
+video.onseeked=()=>{ if(!playing){ tOSD=Math.max(0,Math.min(30,video.currentTime+1)); sync(); } };
+scrub.oninput=()=>{ tOSD=parseFloat(scrub.value); sync(); };
+scrub.onchange=()=>{ video.currentTime=Math.max(0,Math.min(29.6,tOSD-1)); };
+document.getElementById('rate').onclick=function(){ rate=(rate===1?0.5:rate===0.5?2:1); this.textContent=rate+'×'; this.classList.toggle('on',rate!==1); video.playbackRate=rate; };
+const chart=document.getElementById('chart'), cx2=chart.getContext('2d');
+function drawChart(){
+  const w=chart.clientWidth,h=chart.clientHeight; chart.width=w*devicePixelRatio; chart.height=h*devicePixelRatio;
+  cx2.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0); cx2.clearRect(0,0,w,h);
+  cx2.strokeStyle='#2c3641'; cx2.beginPath(); cx2.moveTo(0,h-12); cx2.lineTo(w,h-12); cx2.stroke();
+  cx2.fillStyle='rgba(255,180,84,.15)'; cx2.fillRect(14/30*w,0,7/30*w,h);
+  cx2.strokeStyle='#4da3ff'; cx2.lineWidth=2; cx2.beginPath();
+  for(let x=0;x<=w;x++){ const v=speedAt(x/w*30); const y=h-12-(v/100)*(h-20); x?cx2.lineTo(x,y):cx2.moveTo(x,y); }
+  cx2.stroke();
+  cx2.strokeStyle='#fff'; cx2.beginPath(); const mx=tOSD/30*w; cx2.moveTo(mx,0); cx2.lineTo(mx,h-12); cx2.stroke();
+}
+function sync(){ document.getElementById('tval').textContent=osdClock(tOSD)+' · '+Math.round(speedAt(tOSD))+' км/ч';
+  scrub.value=tOSD; drawChart(); }
+function fit(){ const w=stage.clientWidth,h=stage.clientHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); drawChart(); }
+addEventListener('resize',fit);
+function tick(){ if(playing&&!scrubbing&&video.readyState>=2){ tOSD=Math.max(0,Math.min(30,video.currentTime+1)); sync(); }
+  if(mode==='recon') updateRec(tOSD);
+  orbit.update(); renderer.render(scene,camera); requestAnimationFrame(tick); }
 function carMesh(col,suv){
   const g=new THREE.Group();
   const h=suv?0.75:0.55, cabH=suv?0.6:0.5;
@@ -192,89 +243,6 @@ function carMesh(col,suv){
     const w=new THREE.Mesh(new THREE.CylinderGeometry(0.34,0.34,0.26,14), new THREE.MeshLambertMaterial({color:0x11141a}));
     w.rotation.z=Math.PI/2; w.position.set(p[0],0.34,p[1]); g.add(w); });
   return g;
-}
-const rB=carMesh(0x8f98a3,false); gRec.add(rB);
-const lbB=labelSprite('Changan Lamore · серая','#cfd8de'); lbB.position.set(0,3.1,0); rB.add(lbB);
-const brakeB=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.18,0.1), new THREE.MeshBasicMaterial({color:0x330000}));
-brakeB.position.set(0,0.85,-2.1); rB.add(brakeB);
-const rA=carMesh(0x15181c,true); rA.visible=false; gRec.add(rA);
-const lbA=labelSprite('Pajero Sport · чёрный','#ffb454'); lbA.position.set(0,3.4,0); rA.add(lbA);
-const lbS=labelSprite('→ Тверь · место ДТП','#8fe3a1'); lbS.position.set(STOP.x,5,STOP.z+10); gRec.add(lbS);
-function updateRec(t){
-  const p=pathAt(t); rB.position.set(p.x,0,p.z);
-  const p2=pathAt(Math.min(30,t+0.3)); rB.rotation.y=Math.atan2(p2.x-p.x,p2.z-p.z);
-  brakeB.material.color.setHex((t>14&&speedAt(t)<speedAt(t-0.5)-0.5)?0xff2222:0x330000);
-  if(t>12){ rA.visible=true; const a=Math.min(1,(t-12)/8);
-    rA.position.set(-26+a*36,0,pathAt(14).z+10+a*8); rA.rotation.y=Math.PI/2-0.5;
-  } else rA.visible=false;
-  const n=Math.min(699,Math.floor(t/0.1)); const arr=trajGeo.attributes.position.array;
-  for(let i=0;i<=n;i++){ const q=pathAt(i*0.1); arr[i*3]=q.x; arr[i*3+1]=0.06; arr[i*3+2]=q.z; }
-  trajGeo.setDrawRange(0,n+1); trajGeo.attributes.position.needsUpdate=true;
-  orbit.target.set(p.x,1.2,p.z+8);
-}
-
-/* ── режимы ── */
-let mode='cam';
-function setMode(m){ mode=m;
-  document.getElementById('tabCam').classList.toggle('on',m==='cam');
-  document.getElementById('tabRecon').classList.toggle('on',m==='recon');
-  gRoom.visible=(m==='cam'); gRec.visible=(m==='recon'); orbit.enabled=(m==='recon');
-  scene.background=new THREE.Color(m==='cam'?0x0d1116:SNOW);
-  scene.fog=(m==='recon')?new THREE.Fog(SNOW,300,1600):null;
-  document.getElementById('modeHint').textContent = m==='cam'
-    ? '360°: веди пальцем/мышкой — осматривайся; щипок/колесо — зум'
-    : 'орбита вокруг аварии; палец/мышца — вращение, щипок/колесо — зум';
-  resetView();
-}
-document.getElementById('tabCam').onclick=()=>setMode('cam');
-document.getElementById('tabRecon').onclick=()=>setMode('recon');
-function resetView(){
-  if(mode==='cam'){ yaw=0; pitch=0; camera.fov=70; camera.updateProjectionMatrix(); camera.position.set(0,1.6,0); }
-  else { camera.position.set(-20,14,pathAt(0).z+30); orbit.target.set(0,1,pathAt(0).z+10); orbit.update(); }
-}
-document.getElementById('reset').onclick=resetView;
-
-/* ── таймлайн: мастер-часы = видео ── */
-let tOSD=0, playing=false, rate=1;
-const scrub=document.getElementById('scrub');
-const playBtn=document.getElementById('play');
-playBtn.onclick=()=>{
-  if(!playing&&tOSD>=29.5){ tOSD=0; scrub.value=0; video.currentTime=0; }
-  playing=!playing; playBtn.textContent=playing?'⏸':'▶'; playBtn.classList.toggle('on',playing);
-  if(playing){ video.currentTime=Math.max(0,tOSD-1); video.play().catch(()=>{ playing=false; playBtn.textContent='▶'; playBtn.classList.remove('on'); }); }
-  else video.pause();
-};
-video.onended=()=>{ playing=false; playBtn.textContent='▶'; playBtn.classList.remove('on'); };
-video.onseeked=()=>{ if(!playing){ tOSD=Math.max(0,Math.min(30,video.currentTime+1)); sync(); } };
-scrub.oninput=()=>{ tOSD=parseFloat(scrub.value); sync(); };
-scrub.onchange=()=>{ video.currentTime=Math.max(0,Math.min(29.6,tOSD-1)); };
-const rateBtn=document.getElementById('rate');
-rateBtn.onclick=()=>{ rate=(rate===1?0.5:rate===0.5?2:1); rateBtn.textContent=rate+'×'; rateBtn.classList.toggle('on',rate!==1); video.playbackRate=rate; };
-const chart=document.getElementById('chart'), cx2=chart.getContext('2d');
-function drawChart(){
-  const w=chart.clientWidth,h=chart.clientHeight; chart.width=w*devicePixelRatio; chart.height=h*devicePixelRatio;
-  cx2.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0); cx2.clearRect(0,0,w,h);
-  cx2.strokeStyle='#2c3641'; cx2.beginPath(); cx2.moveTo(0,h-12); cx2.lineTo(w,h-12); cx2.stroke();
-  cx2.fillStyle='rgba(255,180,84,.15)'; const x0=14/30*w,x1=21/30*w; cx2.fillRect(x0,0,x1-x0,h);
-  cx2.strokeStyle='#4da3ff'; cx2.lineWidth=2; cx2.beginPath();
-  for(let x=0;x<=w;x++){ const v=speedAt(x/w*30); const y=h-12-(v/100)*(h-20); x?cx2.lineTo(x,y):cx2.moveTo(x,y); }
-  cx2.stroke();
-  cx2.strokeStyle='#fff'; cx2.beginPath(); const mx=tOSD/30*w; cx2.moveTo(mx,0); cx2.lineTo(mx,h-12); cx2.stroke();
-}
-function sync(){
-  document.getElementById('tval').textContent=osdClock(tOSD)+' · '+Math.round(speedAt(tOSD))+' км/ч';
-  scrub.value=tOSD; drawChart(); updateCompass();
-}
-function fit(){ const w=stage.clientWidth,h=stage.clientHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); drawChart(); }
-addEventListener('resize',fit);
-let last=performance.now();
-function tick(now){
-  const dt=Math.min(0.1,(now-last)/1000); last=now;
-  if(playing){ if(video.readyState>=2){ tOSD=Math.max(0,Math.min(30,video.currentTime+1)); sync(); } }
-  if(mode==='cam'){ camera.rotation.set(pitch,yaw,0); }
-  else { updateRec(tOSD); orbit.update(); }
-  renderer.render(scene,camera);
-  requestAnimationFrame(tick);
 }
 fit(); applyMap(); sync(); setMode('cam'); requestAnimationFrame(tick);
 </script>
