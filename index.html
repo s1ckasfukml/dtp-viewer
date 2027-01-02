@@ -206,6 +206,9 @@ function setMode(m){ mode=m;
   document.getElementById('modeHint').textContent = m==='cam'
     ? 'панорама 360° из 4 камер: осматривайся пальцем/мышью; щипок/колесо — зум'
     : 'реконструкция: орбита вокруг места ДТП; торможение подсвечено';
+  if(m==='cam'){ videoPano.muted=true; video.muted=true; videoPano.play().catch(()=>{}); video.play().catch(()=>{});
+    playing=true; playBtn.textContent='⏸'; playBtn.classList.add('on'); }
+  else { playing=false; videoPano.pause(); video.pause(); playBtn.textContent='▶'; playBtn.classList.remove('on'); }
   resetView();
 }
 document.getElementById('tabCam').onclick=()=>setMode('cam');
