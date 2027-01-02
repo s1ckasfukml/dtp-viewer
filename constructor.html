@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Конструктор склейки 4 камер — ДТП 30.12.2026</title>
+<style>
+  :root{--bg:#0d1116;--panel:#161d26;--fg:#e8eef4;--acc:#4da3ff;--warn:#ffb454;--line:#232d38;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+  header{padding:8px 12px;background:var(--panel);display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+  header h1{font-size:15px;margin:0}
+  header a{color:var(--acc)}
+  #wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:10px;padding:10px}
+  @media(max-width:900px){#wrap{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
+  canvas{display:block;width:100%;border-radius:8px;background:#000;touch-action:none}
+  #quadCanvas{aspect-ratio:816/540}
+  #panoCanvas{aspect-ratio:2/1;cursor:grab}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+  button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:#1d2733;color:var(--fg);cursor:pointer}
+  button.on{background:var(--acc);border-color:var(--acc);color:#08131f}
+  input[type=range]{flex:1;min-width:90px}
+  label{font-size:12px;color:#9fb0c0;min-width:86px;display:inline-block}
+  .val{font-variant-numeric:tabular-nums;color:var(--warn);min-width:52px;text-align:right;font-size:12px}
+  h3{margin:4px 0 6px;font-size:13px;color:var(--acc)}
+  .hint{font-size:12px;color:#8fa1b3}
+  select{background:#1d2733;color:var(--fg);border:1px solid var(--line);border-radius:8px;min-height:36px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Конструктор склейки 4 камер</h1>
+  <a href="index.html">← на сайт</a>
+  <span class="hint">подгонка камер «на глаз»: слайдеры + линии горизонта/сходимости; пресет сохраняй и присылай Асе для рендера полного видео</span>
+</header>
+<div id="wrap">
+  <div class="card">
+    <h3>Панорама (live, перетаскивай — осматривайся)</h3>
+    <canvas id="panoCanvas" width="960" height="480"></canvas>
+    <div class="row">
+      <button id="btnPlay">▶</button>
+      <input type="range" id="scrub" min="0" max="30" step="0.1" value="0" style="flex:1">
+      <span class="val" id="tval">0.0 с</span>
+      <select id="viewSel">
+        <option value="60">обзор 60°</option>
+        <option value="90" selected>обзор 90°</option>
+        <option value="120">обзор 120°</option>
+      </select>
+    </div>
+    <h3>Квадрант выбранной камеры (оверлеи: сетка, горизонт, линии сходимости)</h3>
+    <canvas id="quadCanvas" width="816" height="540"></canvas>
+    <div class="row" id="camTabs"></div>
+  </div>
+  <div class="card">
+    <h3>Камера: <span id="camName"></span></h3>
+    <div id="sliders"></div>
+    <h3>Инструменты</h3>
+    <div class="row">
+      <button id="btnHorizon">горизонт: тяни на квадранте</button>
+      <button id="btnAutoColor">цвет: авто-матч</button>
+      <button id="btnResetCam">сброс камеры</button>
+    </div>
+    <div class="row">
+      <button id="btnSave">сохранить пресет</button>
+      <button id="btnExport">экспорт JSON</button>
+      <button id="btnImport">импорт</button>
+    </div>
+    <div class="row">
+      <button id="btnRender">рендер полного видео (нужен Асе)</button>
+    </div>
+    <p class="hint">Порядок подгонки: 1) horizont/pitch — линия горизонта на квадранте; 2) roll — по вертикальным краям дороги; 3) fov — по ширине захвата (края квадранта не должны обрезаться); 4) offsets — стык деталей на швах; 5) blend — плавность шва; 6) цвет — авто-матч. Пресет сохрани и пришли Асе — пересоберу equirect-видео с этими параметрами.</p>
+    <textarea id="jsonBox" style="width:100%;height:110px;background:#10161d;color:#9fb0c0;border:1px solid var(--line);border-radius:8px;font-size:11px"></textarea>
+  </div>
+</div>
+<script>
+'use strict';
+const CAMS=[
+  {name:'перед (TL)', yaw:0},
+  {name:'зад (TR)', yaw:180},
+  {name:'лево (BL)', yaw:-90},
+  {name:'право (BR)', yaw:90},
+];
+const DEFAULTS={yaw:0,pitch:18,roll:0,fov:100,h:1.25,ox:0,oy:0,blend:25,gain:1};
+CAMS.forEach(c=>Object.assign(c,DEFAULTS,c.name.includes('TL')?{yaw:0}:c.name.includes('TR')?{yaw:180}:c.name.includes('BL')?{yaw:-90}:{yaw:90}));
+let cur=0;
+const video=document.createElement('video');
+video.src='media/video.mp4';video.muted=true;video.playsInline=true;video.preload='auto';
+let frame=null, tOSD=0, playing=false, yawView=0, pitchView=0, dragView=null, dragQuad=null;
+const pano=document.getElementById('panoCanvas'), pctx=pano.getContext('2d');
+const quad=document.getElementById('quadCanvas'), qctx=quad.getContext('2d');
+const tabsEl=document.getElementById('camTabs');
+CAMS.forEach((c,i)=>{const b=document.createElement('button');b.textContent=c.name;b.onclick=()=>{cur=i;buildUI();};tabsEl.appendChild(b);});
+const SL=[['yaw','азимут°,°',-180,180,1],['pitch','наклон°,°',-60,60,1],['roll','roll°,°',-45,45,1],['fov','FOV°,°',60,160,1],['h','высота,м',0.4,2.5,0.05],['ox','сдвиг X,м',-2,2,0.05],['oy','сдвиг Y,м',-2,2,0.05],['blend','blend°,°',0,60,1],['gain','цвет ×',0.5,1.8,0.01]];
+function buildUI(){
+  document.getElementById('camName').textContent=CAMS[cur].name;
+  [...tabsEl.children].forEach((b,i)=>b.classList.toggle('on',i===cur));
+  const box=document.getElementById('sliders');box.innerHTML='';
+  SL.forEach(([k,lab,min,max,step])=>{
+    const row=document.createElement('div');row.className='row';
+    const l=document.createElement('label');l.textContent=lab;
+    const r=document.createElement('input');r.type='range';r.min=min;r.max=max;r.step=step;r.value=CAMS[cur][k];
+    const v=document.createElement('span');v.className='val';v.textContent=(+CAMS[cur][k]).toFixed(2);
+    r.oninput=()=>{CAMS[cur][k]=+r.value;v.textContent=(+r.value).toFixed(2);renderAll();};
+    row.append(l,r,v);box.appendChild(row);
+  });
+}
+function grabFrame(){
+  if(video.readyState<2)return false;
+  if(!frame){const c=document.createElement('canvas');c.width=1632;c.height=1080;frame={cv:c,ctx:c.getContext('2d'),data:null};}
+  frame.ctx.drawImage(video,0,0,1632,1080);
+  frame.data=frame.ctx.getImageData(0,0,1632,1080).data;
+  return true;
+}
+function sample(fx,fy,qi){
+  const d=frame.data,QW=816,QH=540;
+  const x0=Math.max(0,Math.min(QW-1,Math.floor(fx))),y0=Math.max(0,Math.min(QH-1,Math.floor(fy)));
+  const ox=qi%2*QW, oy=(qi>>1)*QH;
+  const i=( (y0+oy)*1632 + (x0+ox) )*4;
+  return [d[i],d[i+1],d[i+2]];
+}
+function renderPano(){
+  if(!grabFrame())return;
+  const W=pano.width,H=pano.height;
+  const img=pctx.createImageData(W,H);const D=img.data;
+  const vFOV=+document.getElementById('viewSel').value;
+  const f=(W/2)/Math.tan(vFOV*Math.PI/360);
+  for(let y=0;y<H;y++){
+    const el=Math.atan((H/2-y)/f)+pitchView*Math.PI/180;
+    for(let x=0;x<W;x++){
+      const az=Math.atan((x-W/2)/f)+yawView*Math.PI/180;
+      const dw=[Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)];
+      let r=0,g=0,b=0,wsum=0;
+      for(let qi=0;qi<4;qi++){
+        const c=CAMS[qi];
+        const yr=c.yaw*Math.PI/180, pr=c.pitch*Math.PI/180, rr=c.roll*Math.PI/180;
+        // world->cam: yaw, pitch, roll
+        let x1=dw[0]*Math.cos(yr)-dw[2]*Math.sin(yr);
+        let z1=dw[0]*Math.sin(yr)+dw[2]*Math.cos(yr);
+        let y1=dw[1]-c.oy;
+        let z2=y1*Math.sin(pr)+z1*Math.cos(pr);
+        let y2=y1*Math.cos(pr)-z1*Math.sin(pr);
+        let x3=x1*Math.cos(rr)-y2*Math.sin(rr);
+        let y3=x1*Math.sin(rr)+y2*Math.cos(rr);
+        if(z2<=0.05)continue;
+        const fc=(816/2)/Math.tan(c.fov*Math.PI/360);
+        const u=816/2 + x3/z2*fc + c.ox*40;
+        const v=540/2 - y3/z2*fc + c.oy*40;
+        if(u<0||u>=816||v<0||v>=540)continue;
+        // weight: falloff near sector edge
+        const daz=Math.atan2(Math.sin(az-c.yaw*Math.PI/180),Math.cos(az-c.yaw*Math.PI/180));
+        const half=c.fov*Math.PI/360;
+        const w=Math.max(0,Math.min(1,(half+ c.blend*Math.PI/360 - Math.abs(daz))/(c.blend*Math.PI/360+1e-6)));
+        if(w<=0)continue;
+        const px=sample(u,v,qi);
+        r+=px[0]*c.gain*w;g+=px[1]*c.gain*w;b+=px[2]*c.gain*w;wsum+=w;
+      }
+      const i=(y*W+x)*4;
+      if(wsum>0.01){D[i]=r/wsum;D[i+1]=g/wsum;D[i+2]=b/wsum;D[i+3]=255;}
+    }
+  }
+  pctx.putImageData(img,0,0);
+}
+function renderQuad(){
+  if(!grabFrame())return;
+  qctx.clearRect(0,0,816,540);
+  qctx.drawImage(frame.cv, (cur%2)*816, (cur>>1)*540, 816,540, 0,0,816,540);
+  // grid
+  qctx.strokeStyle='rgba(77,163,255,.25)';qctx.lineWidth=1;
+  for(let gx=0;gx<=816;gx+=68){qctx.beginPath();qctx.moveTo(gx,0);qctx.lineTo(gx,540);qctx.stroke();}
+  for(let gy=0;gy<=540;gy+=67){qctx.beginPath();qctx.moveTo(0,gy);qctx.lineTo(816,gy);qctx.stroke();}
+  // horizon line (draggable): maps to pitch
+  const hy=270 - Math.tan(CAMS[cur].pitch*Math.PI/180)*270;
+  qctx.strokeStyle='#ffb454';qctx.lineWidth=2;qctx.beginPath();qctx.moveTo(0,hy);qctx.lineTo(816,hy);qctx.stroke();
+  // convergence guides from sliders yaw
+  qctx.strokeStyle='rgba(255,255,255,.5)';qctx.setLineDash([6,6]);
+  qctx.beginPath();qctx.moveTo(408,hy);qctx.lineTo(408+Math.tan(CAMS[cur].yaw*Math.PI/180)*400, hy+120);qctx.stroke();
+  qctx.setLineDash([]);
+}
+function renderAll(){renderPano();renderQuad();}
+// interactions
+pano.addEventListener('pointerdown',e=>{dragView={x:e.clientX,y:e.clientY,yaw:yawView,p:pitchView};pano.setPointerCapture(e.pointerId);});
+pano.addEventListener('pointermove',e=>{if(!dragView)return;yawView=dragView.yaw-(e.clientX-dragView.x)*0.25;pitchView=Math.max(-80,Math.min(80,dragView.p+(e.clientY-dragView.y)*0.25));renderPano();});
+pano.addEventListener('pointerup',()=>dragView=null);
+quad.addEventListener('pointerdown',e=>{const r=quad.getBoundingClientRect();const y=(e.clientY-r.top)/r.height*540;dragQuad=y;});
+quad.addEventListener('pointermove',e=>{if(dragQuad==null)return;const r=quad.getBoundingClientRect();const y=(e.clientY-r.top)/r.height*540;
+  CAMS[cur].pitch=Math.max(-60,Math.min(60,Math.atan((270-y)/270)*180/Math.PI));buildUI();renderAll();});
+quad.addEventListener('pointerup',()=>dragQuad=null);
+document.getElementById('btnPlay').onclick=function(){playing=!playing;this.textContent=playing?'⏸':'▶';if(playing)video.play();else video.pause();};
+document.getElementById('scrub').oninput=function(){tOSD=+this.value;video.currentTime=Math.max(0,Math.min(29.6,tOSD-1));document.getElementById('tval').textContent=tOSD.toFixed(1)+' с';renderAll();};
+video.onseeked=()=>{tOSD=Math.max(0,Math.min(30,video.currentTime+1));document.getElementById('scrub').value=tOSD;document.getElementById('tval').textContent=tOSD.toFixed(1)+' с';renderAll();};
+video.onplay=()=>{document.getElementById('btnPlay').textContent='⏸';};
+video.onpause=()=>{document.getElementById('btnPlay').textContent='▶';};
+document.getElementById('btnAutoColor').onclick=()=>{if(!grabFrame())return;
+  const meds=CAMS.map((c,qi)=>{const d=frame.data,QW=816,QH=540;let s=0,n=0;
+    for(let y=0;y<QH;y+=8)for(let x=0;x<QW;x+=8){const i=((y+(qi>>1)*QH)*1632+(x+(qi%2)*QW))*4;s+=(d[i]+d[i+1]+d[i+2])/3;n++;}return s/n;});
+  const gm=meds.reduce((a,b)=>a+b,0)/4;
+  CAMS.forEach((c,qi)=>{c.gain=Math.max(0.5,Math.min(1.8,gm/(meds[qi]+1e-6)));});buildUI();renderAll();};
+document.getElementById('btnResetCam').onclick=()=>{Object.assign(CAMS[cur],DEFAULTS,{yaw:CAMS[cur].yaw});buildUI();renderAll();};
+document.getElementById('btnSave').onclick=()=>{localStorage.setItem('dtp_calib',JSON.stringify(CAMS));alert('пресет сохранён');};
+document.getElementById('btnExport').onclick=()=>{document.getElementById('jsonBox').value=JSON.stringify(CAMS,null,1);};
+document.getElementById('btnImport').onclick=()=>{try{const o=JSON.parse(document.getElementById('jsonBox').value);o.forEach((c,i)=>Object.assign(CAMS[i],c));buildUI();renderAll();}catch(e){alert('битый JSON');}};
+document.getElementById('btnRender').onclick=()=>{document.getElementById('jsonBox').value=JSON.stringify(CAMS);navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('jsonBox').value);alert('JSON скопирован — пришли его Асе, пересоберу видео с этими параметрами');};
+(function loop(){if(playing){requestAnimationFrame(loop);renderAll();}})();
+buildUI();video.addEventListener('loadeddata',renderAll);
+</script>
+</body>
+</html>
